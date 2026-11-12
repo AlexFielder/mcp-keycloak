@@ -12,7 +12,48 @@ KEYCLOAK_CFG = {
     "client_secret": os.getenv("CLIENT_SECRET"),
 }
 
+def _read_dpapi_key_file(path: str) -> str:
+    """Decrypt a key saved by PowerShell: ConvertTo-SecureString ... | Export-Clixml <path>.
+
+    The <SS> element holds the UTF-16LE secret protected with DPAPI (CurrentUser), so only
+    this Windows user on this machine can read it and no plaintext key sits in the MCP config.
+    """
+    import ctypes
+    import ctypes.wintypes as wt
+    import xml.etree.ElementTree as ET
+
+    ns = "{http://schemas.microsoft.com/powershell/2004/04}"
+    root = ET.parse(os.path.expandvars(path)).getroot()
+    ss = root.find(f".//{ns}SS")
+    if ss is None or not (ss.text or "").strip():
+        raise ValueError(f"{path} holds no SecureString")
+    blob = bytes.fromhex(ss.text.strip())
+
+    class DATA_BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wt.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    buf = ctypes.create_string_buffer(blob, len(blob))
+    blob_in = DATA_BLOB(len(blob), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    blob_out = DATA_BLOB()
+    if not ctypes.windll.crypt32.CryptUnprotectData(
+        ctypes.byref(blob_in), None, None, None, None, 0, ctypes.byref(blob_out)
+    ):
+        raise ValueError(f"{path} could not be decrypted as this Windows user")
+    try:
+        return ctypes.string_at(blob_out.pbData, blob_out.cbData).decode("utf-16-le")
+    finally:
+        ctypes.windll.kernel32.LocalFree(blob_out.pbData)
+
+
+def _seq_api_key():
+    key = os.getenv("SEQ_API_KEY")
+    if key:
+        return key
+    key_file = os.getenv("SEQ_API_KEY_FILE")
+    return _read_dpapi_key_file(key_file) if key_file else None
+
+
 SEQ_CFG = {
-    "url": os.getenv("SEQ_URL", "https://seq.imageangel.co.uk"),
-    "api_key": os.getenv("SEQ_API_KEY"),
+    "url": os.getenv("SEQ_URL", "https://seq.afautomations.co.uk"),
+    "api_key": _seq_api_key(),
 }
