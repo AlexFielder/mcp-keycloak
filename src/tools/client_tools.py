@@ -1,9 +1,36 @@
+import os
 from typing import Dict, Any, Optional, List
 from ..common.server import mcp
 from .keycloak_client import KeycloakClient
 
 
 client = KeycloakClient()
+
+ALLOW_SECRET_TOOLS_ENV = "KEYCLOAK_MCP_ALLOW_SECRET_TOOLS"
+
+
+def redact_client(rep: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a copy of a client representation without its secret.
+
+    Tool output lands in transcripts, which get mined into memory stores, so a client's
+    `secret` and its `client.secret.*` attributes (rotated secret, timestamps) never leave here.
+    """
+    redacted = {k: v for k, v in rep.items() if k != "secret"}
+    attributes = rep.get("attributes")
+    if isinstance(attributes, dict):
+        redacted["attributes"] = {
+            k: v for k, v in attributes.items() if not k.startswith("client.secret")
+        }
+    return redacted
+
+
+def _require_secret_tools() -> None:
+    if os.getenv(ALLOW_SECRET_TOOLS_ENV) != "1":
+        raise PermissionError(
+            "Client secret tools are switched off, because their output would put a secret "
+            f"into the transcript. Set {ALLOW_SECRET_TOOLS_ENV}=1 for the MCP to allow them, "
+            "or read the secret in the Keycloak admin console."
+        )
 
 
 @mcp.tool()
@@ -37,7 +64,8 @@ async def list_clients(
     if max is not None:
         params["max"] = max
 
-    return await client._make_request("GET", "/clients", params=params, realm=realm)
+    clients = await client._make_request("GET", "/clients", params=params, realm=realm)
+    return [redact_client(c) for c in clients or []]
 
 
 @mcp.tool()
@@ -52,7 +80,9 @@ async def get_client(id: str, realm: Optional[str] = None) -> Dict[str, Any]:
     Returns:
         Client object
     """
-    return await client._make_request("GET", f"/clients/{id}", realm=realm)
+    return redact_client(
+        await client._make_request("GET", f"/clients/{id}", realm=realm)
+    )
 
 
 @mcp.tool()
@@ -76,7 +106,7 @@ async def get_client_by_clientid(
         # Find exact match
         for c in clients:
             if c.get("clientId") == client_id:
-                return c
+                return redact_client(c)
     raise Exception(f"Client with client_id '{client_id}' not found")
 
 
@@ -244,6 +274,7 @@ async def get_client_secret(id: str, realm: Optional[str] = None) -> Dict[str, s
     Returns:
         Client secret object
     """
+    _require_secret_tools()
     return await client._make_request(
         "GET", f"/clients/{id}/client-secret", realm=realm
     )
@@ -263,6 +294,7 @@ async def regenerate_client_secret(
     Returns:
         New client secret object
     """
+    _require_secret_tools()
     return await client._make_request(
         "POST", f"/clients/{id}/client-secret", realm=realm
     )
