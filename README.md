@@ -84,7 +84,9 @@ other realms without a `master` client, give each one its own service-account cl
 KEYCLOAK_REALM_CLIENTS={"staging": {"client_id": "mcp-admin", "secret_file": "%USERPROFILE%\\.claude\\kc-staging-mcp.xml"}}
 ```
 
-Tools called with `realm=<name>` then use that realm's token. A realm that is neither `REALM_NAME`
+An entry may add `"server_url": "https://other-keycloak.example.com"` when that realm lives on another
+Keycloak server; its token request and admin calls then go there, and nowhere else (https only,
+because the secret is sent to it). Tools called with `realm=<name>` then use that realm's token. A realm that is neither `REALM_NAME`
 nor listed is refused before any request (unless `REALM_NAME` is `master`). `get_accessible_realms`
 returns the union of what every configured credential can see. Save a secret file with:
 

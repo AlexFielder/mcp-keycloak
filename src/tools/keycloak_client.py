@@ -134,6 +134,15 @@ class KeycloakClient:
             return entry["client_id"], self._extra_secrets[cred_realm]
         return self.client_id, self.client_secret
 
+    def _server_for(self, cred_realm: str) -> str:
+        """The Keycloak server holding cred_realm: its own server_url, else SERVER_URL.
+
+        A credential is only ever sent to its own realm's server.
+        """
+        if cred_realm != self.realm_name and cred_realm in self.realm_clients:
+            return self.realm_clients[cred_realm].get("server_url") or self.server_url
+        return self.server_url
+
     async def _ensure_client(self):
         """Ensure httpx async client exists"""
         if self._client is None:
@@ -147,7 +156,8 @@ class KeycloakClient:
         cred_realm = cred_realm or self.realm_name
         client_id, client_secret = self._credentials(cred_realm)
         token_url = (
-            f"{self.server_url}/realms/{cred_realm}/protocol/openid-connect/token"
+            f"{self._server_for(cred_realm)}/realms/{cred_realm}"
+            "/protocol/openid-connect/token"
         )
 
         data = {
@@ -209,13 +219,15 @@ class KeycloakClient:
         """
         target_realm = None
         if skip_realm:
-            url = f"{self.server_url}/admin{endpoint}"
             cred_realm = credential_realm or self.realm_name
+            url = f"{self._server_for(cred_realm)}/admin{endpoint}"
         else:
             # Use provided realm or fall back to configured realm
             target_realm = realm if realm is not None else self.realm_name
-            url = f"{self.server_url}/admin/realms/{target_realm}{endpoint}"
             cred_realm = self._credential_realm(target_realm)
+            url = (
+                f"{self._server_for(cred_realm)}/admin/realms/{target_realm}{endpoint}"
+            )
 
         t0 = time.monotonic()
         try:

@@ -43,7 +43,8 @@ def parse_realm_clients(raw):
 
     Each extra realm gets its own service-account client, because a token issued by one realm
     (other than master) only works in that realm. The secret stays in a DPAPI file; this value
-    holds only the file's path. Error messages name realms only, never the raw text.
+    holds only the file's path. An optional "server_url" (https only) puts a realm on another
+    Keycloak server than SERVER_URL. Error messages name realms only, never the raw text.
     """
     if raw is None or not raw.strip():
         return {}
@@ -72,6 +73,18 @@ def parse_realm_clients(raw):
                 f"KEYCLOAK_REALM_CLIENTS entry for realm '{realm}' needs a secret_file"
             )
         result[realm] = {"client_id": client_id, "secret_file": secret_file}
+        if "server_url" in entry:
+            server_url = entry["server_url"]
+            # The client secret goes to this address, so plain http is refused.
+            if (
+                not isinstance(server_url, str)
+                or not server_url.strip()
+                or not server_url.startswith("https://")
+            ):
+                raise ValueError(
+                    f"KEYCLOAK_REALM_CLIENTS entry for realm '{realm}' needs an https:// server_url"
+                )
+            result[realm]["server_url"] = server_url.rstrip("/")
     return result
 
 
