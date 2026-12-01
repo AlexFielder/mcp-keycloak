@@ -70,7 +70,33 @@ REALM_NAME=your-realm
 # Optional OAuth2 client configuration
 CLIENT_ID=optional-client-id
 CLIENT_SECRET=optional-client-secret
+# or, on Windows, a DPAPI file instead of a plaintext secret
+CLIENT_SECRET_FILE=%USERPROFILE%\.claude\kc-home-mcp.xml
 ```
+
+### More than one realm
+
+A client-credentials token from any realm except `master` works only in its own realm. To manage
+other realms without a `master` client, give each one its own service-account client and list it in
+`KEYCLOAK_REALM_CLIENTS` (JSON; the secret stays in a DPAPI file, read the first time that realm is used):
+
+```bash
+KEYCLOAK_REALM_CLIENTS={"staging": {"client_id": "mcp-admin", "secret_file": "%USERPROFILE%\\.claude\\kc-staging-mcp.xml"}}
+```
+
+Tools called with `realm=<name>` then use that realm's token. A realm that is neither `REALM_NAME`
+nor listed is refused before any request (unless `REALM_NAME` is `master`). `get_accessible_realms`
+returns the union of what every configured credential can see. Save a secret file with:
+
+```powershell
+ConvertTo-SecureString (Get-Clipboard -Raw).Trim() -AsPlainText -Force | Export-Clixml "$env:USERPROFILE\.claude\kc-staging-mcp.xml"
+```
+
+### Client secrets stay out of tool output
+
+`list_clients`, `get_client` and `get_client_by_clientid` drop `secret` and every `client.secret.*`
+attribute, because tool output lands in transcripts. `get_client_secret` and
+`regenerate_client_secret` refuse to run unless `KEYCLOAK_MCP_ALLOW_SECRET_TOOLS=1`.
 
 ## Tools
 
@@ -87,7 +113,7 @@ Complete user lifecycle management including:
 ### Client Management
 OAuth2/OIDC client configuration:
 - `list_clients` / `get_client` / `create_client` - Client operations
-- `get_client_secret` / `regenerate_client_secret` - Secret management
+- `get_client_secret` / `regenerate_client_secret` - Secret management (off unless `KEYCLOAK_MCP_ALLOW_SECRET_TOOLS=1`)
 - `get_client_service_account` - Service account access
 - `update_client` / `delete_client` - Client modifications
 

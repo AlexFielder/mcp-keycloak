@@ -9,12 +9,19 @@ client = KeycloakClient()
 @mcp.tool()
 async def get_accessible_realms() -> List[Dict[str, Any]]:
     """
-    Get accessible realms.
+    Get accessible realms: the union of what each configured realm's credential can see.
 
     Returns:
-        List of accessible realms
+        List of accessible realms, each realm once
     """
-    return await client._make_request("GET", "/realms", skip_realm=True)
+    seen: Dict[str, Dict[str, Any]] = {}
+    for cred_realm in client.configured_realms():
+        realms = await client._make_request(
+            "GET", "/realms", skip_realm=True, credential_realm=cred_realm
+        )
+        for r in realms or []:
+            seen.setdefault(r.get("realm"), r)
+    return list(seen.values())
 
 
 @mcp.tool()
